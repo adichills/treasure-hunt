@@ -1,0 +1,18 @@
+{
+  "name": "treasure-hunt",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "ALLOW_SIMULATED_LOCATION=1 node --env-file-if-exists=.env --watch src/server.js",
+    "seed": "node --env-file-if-exists=.env src/seed.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4"
+  }
+}
