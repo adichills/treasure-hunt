@@ -86,7 +86,8 @@ export function arrive(hunt, state, checkpointId, fix) {
 /** The fallback when location fails: a code the organizer hands out at the stop. */
 export function arriveWithCode(hunt, state, checkpointId, code) {
   const { stage, checkpoint } = position(hunt, state);
-  if (checkpoint?.id !== checkpointId || stage === 'clue') return { ok: false, error: 'not_current', state };
+  // Only while travelling, so every code comparison is one the stop cap counts.
+  if (checkpoint?.id !== checkpointId || stage !== 'travel') return { ok: false, error: 'not_current', state };
   const expected = normalizeCode(checkpoint.arrivalCode);
   if (!expected) return { ok: false, error: 'no_code', state };
   if (normalizeCode(code) !== expected) return { ok: false, error: 'wrong_code', state };

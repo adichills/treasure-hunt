@@ -116,3 +116,7 @@ test('players learn that a code exists but never what it is', () => {
   assert.deepEqual(leaks(view, 'PALM', '42"'), []);
   assert.equal(playerView(hunt, started()).current.hasCode, false);
 });
+test('a player already on site cannot test arrival codes', () => {
+  const onsite = arrive(coded, started(), 'a', at(37.33)).state;
+  for (const code of ['PALM-42', 'nope']) assert.equal(arriveWithCode(coded, onsite, 'a', code).error, 'not_current', code);
+});
