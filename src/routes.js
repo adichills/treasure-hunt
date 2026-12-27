@@ -112,13 +112,16 @@ export function createRoutes({ store, limit, adminKeyHash, map, allowSimulated, 
       await limit('code-address', ip, 30);
     } else if (action !== 'reset') throw new HttpError(404, 'Not found.');
     const body = await readBody();
-    // A cap per stop holds even against many sessions and addresses.
-    if (action === 'code' && body.checkpointId === playerView(hunt, player.state).current?.id) {
-      await limit('code-stop', `${player.huntId}:${body.checkpointId}`, 60);
-    }
-
-    // Re-read after the awaits so two quick requests are unlikely to overwrite each other.
+    // Re-read after the upload so two quick requests are unlikely to overwrite each other.
     const { state } = await store.getPlayer(token);
+    // A cap per stop holds even against many sessions and addresses. It is decided on the same
+    // state the code is checked against, and only charged when a code could actually open the stop.
+    if (action === 'code') {
+      const { stage, current } = playerView(hunt, state);
+      if (stage === 'travel' && body.checkpointId === current.id) {
+        await limit('code-stop', `${player.huntId}:${current.id}`, 60);
+      }
+    }
     const actions = {
       start: () => submitStart(hunt, state, body.answers),
       riddle: () => submitRiddle(hunt, state, body.checkpointId, body.answers),

@@ -104,3 +104,31 @@ test('code guesses on one stop are capped across sessions and addresses', async 
   }
   assert.equal(statuses.filter((s) => s === 200).length, 60);
 });
+test('code requests sent before the puzzle is solved do not use up the stop cap', async () => {
+  const { db, send, join, solveStart } = setup();
+  await send('/config', { method: 'GET' });
+  const hunt = JSON.parse(db.prepare("SELECT doc FROM hunts WHERE id = 'sample'").get().doc);
+  Object.assign(hunt.checkpoints[0], { arrivalCode: 'PALM-42', puzzle: { id: 'p', prompt: '?', answers: ['yes'], hint: '' } });
+  db.prepare("UPDATE hunts SET doc = ? WHERE id = 'sample'").run(JSON.stringify(hunt));
+  const player = async (ip) => {
+    const { token } = (await join(ip)).data;
+    await solveStart(token);
+    const code = (value) => send('/play/code', { token, body: { checkpointId: 'plaza', code: value },
+      headers: { 'cf-connecting-ip': ip } });
+    return { token, code };
+  };
+  for (let p = 0; p < 13; p++) {
+    const idle = await player(`10.0.1.${p}`);
+    for (let i = 0; i < 5; i++) await idle.code('nope');
+  }
+  const real = await player('10.0.2.1');
+  await send('/play/riddle', { token: real.token, body: { checkpointId: 'plaza', answers: { p: 'yes' } } });
+  assert.equal((await real.code('palm42')).data.ok, true);
+});
+test('a rehearsal is not dropped to make room', async () => {
+  const { send, join } = setup({ maxPlayers: 3 });
+  await send('/config', { method: 'GET' });
+  const { token } = (await send('/admin/hunts/sample/rehearse', { token: 'k' })).data;
+  for (let i = 0; i < 6; i++) await join();
+  assert.equal((await send('/play', { token, method: 'GET' })).status, 200);
+});

@@ -15,6 +15,9 @@ export function createMap(container, config, { center = [37.3337, -121.8895], zo
   return map;
 }
 
+const CREDIT = '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://openmaptiles.org">OpenMapTiles</a> ' +
+  'Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+
 // Raster tiles have their labels drawn in, so players get a vector map we can filter.
 // If it cannot load (no WebGL, provider down), the raster map is better than none.
 async function addUnlabelledMap(map, styleUrl, fallback, onError) {
@@ -25,7 +28,8 @@ async function addUnlabelledMap(map, styleUrl, fallback, onError) {
     if (!response.ok) throw new Error(`Map style: ${response.status}`);
     const style = withoutPlaceLabels(await response.json());
     if (removed) return;
-    L.maplibreGL({ style }).addTo(map);
+    // Our own credit text: Leaflet renders it as HTML, so the provider's is not used.
+    L.maplibreGL({ style, attributionControl: { customAttribution: CREDIT } }).addTo(map);
   } catch (error) {
     console.warn(error);
     if (removed) return;

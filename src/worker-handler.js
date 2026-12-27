@@ -62,6 +62,7 @@ function store(db, maxPlayers) {
         const untouched = JSON.stringify(initialState()).slice(0, -1);
         await db.exec(`DELETE FROM players WHERE token_hash IN
           (SELECT token_hash FROM players WHERE substr(state, 1, ?) = ? AND instr(state, '"revealed"') = 0
+             AND instr(state, '"rehearsal"') = 0
            ORDER BY updated_at LIMIT ?)`,
           [untouched.length, untouched, Math.ceil(maxPlayers / 30)]);
         if ((await count()) >= maxPlayers) throw new HttpError(503, 'The game is full right now. Try again later.');
