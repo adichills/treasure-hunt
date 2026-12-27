@@ -27,15 +27,23 @@ const adminKeyHash = createHash('sha256').update(readFileSync(keyFile, 'utf8').t
 rmSync(out, { recursive: true, force: true });
 
 // Leaflet comes from a CDN, pinned to the exact bytes of the installed version.
-const { version } = JSON.parse(read('node_modules/leaflet/package.json'));
-const cdn = (file) => {
-  const hash = createHash('sha256').update(read(`node_modules/leaflet/dist/${file}`)).digest('base64');
-  return `"https://unpkg.com/leaflet@${version}/dist/${file}" integrity="sha256-${hash}" crossorigin=""`;
+const cdn = (name, path) => {
+  const { version } = JSON.parse(read(`node_modules/${name}/package.json`));
+  const hash = createHash('sha256').update(read(`node_modules/${name}/${path}`)).digest('base64');
+  return `"https://unpkg.com/${name}@${version}/${path}" integrity="sha256-${hash}" crossorigin=""`;
 };
+// Local vendor paths and the pinned CDN file that replaces each one.
+const VENDOR = [
+  ['"/vendor/leaflet/leaflet.css"', 'leaflet', 'dist/leaflet.css'],
+  ['"/vendor/leaflet/leaflet.js"', 'leaflet', 'dist/leaflet.js'],
+  ['"/vendor/maplibre/maplibre-gl.css"', 'maplibre-gl', 'dist/maplibre-gl.css'],
+  ['"/vendor/maplibre/maplibre-gl.js"', 'maplibre-gl', 'dist/maplibre-gl.js'],
+  ['"/vendor/maplibre-leaflet/leaflet-maplibre-gl.js"', '@maplibre/maplibre-gl-leaflet', 'leaflet-maplibre-gl.js'],
+];
 const page = (name) => {
   let html = read(`public/${name}`);
-  html = swap(html, '"/vendor/leaflet/leaflet.css"', cdn('leaflet.css'));
-  html = swap(html, '"/vendor/leaflet/leaflet.js"', cdn('leaflet.js'));
+  for (const [local, pkg, path] of VENDOR) if (html.includes(local)) html = swap(html, local, cdn(pkg, path));
+  if (html.includes('"/vendor/')) throw new Error(`${name}: a vendor file has no CDN replacement.`);
   return html.replaceAll('href="/', 'href="').replaceAll('src="/', 'src="');
 };
 write('hunt/index.html', page('index.html'));
@@ -46,7 +54,7 @@ let admin = swap(read('public/admin.js'), "href: '/' }", "href: './' }");
 admin = swap(admin, 'Set ADMIN_KEY, or read the generated key in data/admin-key.', 'Enter the organizer key for this site.');
 write('hunt/admin.js', admin);
 for (const file of ['map.js', 'location.js', 'styles.css']) write(`hunt/${file}`, read(`public/${file}`));
-for (const file of ['geo.js', 'answers.js', 'codes.js', 'coords.js', 'templates.js']) {
+for (const file of ['geo.js', 'answers.js', 'codes.js', 'coords.js', 'templates.js', 'mapstyle.js']) {
   cpSync(new URL(`public/shared/${file}`, root), new URL(`hunt/shared/${file}`, out));
 }
 

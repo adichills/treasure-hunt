@@ -79,6 +79,13 @@ test('a full game persists across a server restart', async () => {
   const hunt = sampleHunt();
   for (const [i, c] of hunt.checkpoints.entries()) {
     assert.equal(view.current.number, i + 1);
+    if (c.puzzle) {
+      assert.equal(view.stage, 'clue');
+      assert.equal(view.current.lat, undefined);
+      const answers = { [view.current.puzzle.id]: c.puzzle.answers[0] };
+      view = (await call('POST', '/api/play/riddle', { token, body: { checkpointId: view.current.id, answers } })).data.view;
+      assert.equal(view.stage, 'travel');
+    }
     const fix = { lat: c.lat, lng: c.lng, accuracy: 5, ageMs: 0 };
     view = (await call('POST', '/api/play/arrive', { token, body: { checkpointId: view.current.id, fix } })).data.view;
     assert.ok(!JSON.stringify(view).includes('"answers"'));
@@ -129,6 +136,37 @@ test('static files are served and cannot escape the public folder', { skip: WORK
   for (const path of ['/..%2f..%2fpackage.json', '/%2e%2e/src/app.js', '/vendor/leaflet/..%2f..%2fpackage.json']) {
     assert.equal((await call('GET', path)).status, 404, path);
   }
+});
+
+const rehearse = async (hunt = sampleHunt()) => {
+  const { data } = await admin('POST', '/api/admin/hunts', hunt);
+  return { id: data.id, res: await admin('POST', `/api/admin/hunts/${data.id}/rehearse`) };
+};
+const pretend = (token) => call('POST', '/api/play/arrive', { token, body: { checkpointId: 'plaza', pretend: true } });
+
+test('an organizer can rehearse a draft with pretend arrival, keeping the flag after a restart of the game', async () => {
+  const { id, res } = await rehearse();
+  assert.equal(res.status, 201);
+  const { token, view } = res.data;
+  assert.equal(view.rehearsal, true);
+  assert.equal((await call('POST', `/api/hunts/${id}/join`)).status, 404);
+  await call('POST', '/api/play/start', { token, body: { answers: startAnswers() } });
+  assert.equal((await pretend(token)).data.view.stage, 'onsite');
+  assert.equal((await call('POST', '/api/play/reset', { token })).data.view.rehearsal, true);
+});
+test('only the organizer can start a rehearsal, and only of a complete hunt', async () => {
+  const { id } = await rehearse();
+  assert.equal((await call('POST', `/api/admin/hunts/${id}/rehearse`)).status, 401);
+  assert.equal((await rehearse({ title: 'Empty' })).res.status, 422);
+});
+test('a normal player cannot pretend to arrive', async () => {
+  const id = await published();
+  const { token } = (await call('POST', `/api/hunts/${id}/join`)).data;
+  await call('POST', '/api/play/start', { token, body: { answers: startAnswers() } });
+  const res = await pretend(token);
+  assert.equal(res.data.ok, false);
+  assert.equal(res.data.view.stage, 'travel');
+  assert.equal(res.data.view.rehearsal, false);
 });
 
 function startAnswers() {

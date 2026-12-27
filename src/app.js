@@ -6,12 +6,17 @@ import { createRoutes, HttpError, MAX_BODY, parseBody, sha256, tooMany } from '.
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public', import.meta.url));
 const LEAFLET_DIR = fileURLToPath(new URL('../node_modules/leaflet/dist', import.meta.url));
+const VENDOR = {
+  '/vendor/leaflet/': LEAFLET_DIR,
+  '/vendor/maplibre/': fileURLToPath(new URL('../node_modules/maplibre-gl/dist', import.meta.url)),
+  '/vendor/maplibre-leaflet/': fileURLToPath(new URL('../node_modules/@maplibre/maplibre-gl-leaflet', import.meta.url)),
+};
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
-function memoryLimiter(windowMs = 60_000) {
+function memoryLimiter() {
   const hits = new Map();
-  return (bucket, key, max) => {
+  return (bucket, key, max, windowMs = 60_000) => {
     const now = Date.now();
     if (hits.size > 5000) for (const [k, v] of hits) if (v.reset < now) hits.delete(k);
     const id = `${bucket}:${key}`;
@@ -41,8 +46,9 @@ export function createApp({ store, config }) {
   });
 
   const tileOrigin = config.map.tileUrl?.match(/^https?:\/\/[^/]+/)?.[0].replace('{s}', '*') ?? '';
+  const styleOrigin = config.map.playerStyleUrl?.match(/^https?:\/\/[^/]+/)?.[0] ?? '';
   const headers = {
-    'content-security-policy': `default-src 'self'; img-src 'self' data: ${tileOrigin}; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
+    'content-security-policy': `default-src 'self'; img-src 'self' data: blob: ${tileOrigin} ${styleOrigin}; connect-src 'self' ${styleOrigin}; worker-src blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
     'referrer-policy': 'strict-origin-when-cross-origin', // tile providers such as OSM require a referer
     'x-content-type-options': 'nosniff',
     'permissions-policy': 'geolocation=(self)',
@@ -54,9 +60,9 @@ export function createApp({ store, config }) {
   }
 
   async function staticFile(res, pathname) {
-    const vendor = pathname.startsWith('/vendor/leaflet/');
-    const root = vendor ? LEAFLET_DIR : PUBLIC_DIR;
-    let relative = vendor ? pathname.slice('/vendor/leaflet/'.length) : pathname.slice(1);
+    const prefix = Object.keys(VENDOR).find((p) => pathname.startsWith(p));
+    const root = prefix ? VENDOR[prefix] : PUBLIC_DIR;
+    let relative = pathname.slice(prefix ? prefix.length : 1);
     if (relative === '') relative = 'index.html';
     if (relative === 'admin') relative = 'admin.html';
     const file = resolve(join(root, relative));

@@ -55,6 +55,8 @@ summary { cursor: pointer; min-height: 32px; font-weight: 700; }
 .sheet { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; max-height: 58dvh; overflow-y: auto; background: var(--paper); border-radius: 28px 28px 0 0; padding: 1rem 1.1rem calc(1.8rem + env(safe-area-inset-bottom)); box-shadow: 0 -8px 24px rgb(21 48 74 / .25); }
 .sheet .primary { width: 100%; }
 .clue { background: #fff6cf; border-left: 6px solid var(--sun); border-radius: 12px; padding: .7rem .9rem; }
+.hint { background: #e3f4f2; border-radius: 12px; padding: .6rem .9rem; margin: -.3rem 0 .8rem; }
+.hint:empty { display: none; }
 .trophy { font-size: 4rem; color: var(--sun); text-align: center; text-shadow: 0 4px 0 #b88a00; animation: pop .6s ease-out; }
 /* Keep the tile credit visible above the card. */
 .game .leaflet-bottom { bottom: auto; top: 6.2rem; }

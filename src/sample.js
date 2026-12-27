@@ -10,7 +10,8 @@ export function sampleHunt() {
         'It was once the plaza mayor of a Spanish pueblo. Solve the riddle to mark it on your map.',
       ],
       questions: [{ id: 'start-q1', prompt: 'Which saint gives this city its name (in English)?',
-        answers: ['Joseph', 'Saint Joseph', 'St Joseph', 'St. Joseph'] }],
+        answers: ['Joseph', 'Saint Joseph', 'St Joseph', 'St. Joseph'],
+        hint: 'In Spanish the name is José.' }],
     },
     checkpoints: [
       {
@@ -23,7 +24,9 @@ export function sampleHunt() {
       },
       {
         id: 'palms', name: 'Circle of Palms', teaser: 'A ring of tall trees',
-        travelClue: 'Walk north to where palm trees stand in a circle, on the west side of the street.',
+        travelClue: 'Go north up Market Street to a ring of tall trees that have fronds where branches should be.',
+        puzzle: { id: 'palms-riddle', prompt: 'What kind of tree makes the ring?',
+          answers: ['palm', 'palms', 'palm tree', 'palm trees'], hint: 'Think of warm beaches.' },
         lat: 37.33372, lng: -121.88962, radius: 40,
         clues: ['History is underfoot. Look down, at the centre of the ring.'],
         questions: [{ id: 'palms-q1', prompt: "Which state's seal is set into the pavement?",
@@ -32,6 +35,8 @@ export function sampleHunt() {
       {
         id: 'museum', name: 'San José Museum of Art', teaser: 'Where the city keeps its art',
         travelClue: 'A few steps away stands a building that collects pictures, sculpture and ideas.',
+        puzzle: { id: 'museum-riddle', prompt: 'What do we call a building that does that?',
+          answers: ['museum', 'art museum', 'gallery', 'art gallery'], hint: 'It starts with M or G.' },
         lat: 37.33385, lng: -121.89005, radius: 40,
         clues: ['The name on the building tells you whose museum this is. You can answer from outside.'],
         questions: [{ id: 'museum-q1', prompt: "Which city is named in the museum's title?",

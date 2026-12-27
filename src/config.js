@@ -30,6 +30,8 @@ export function loadConfig(env = process.env) {
       attribution: env.MAP_ATTRIBUTION ||
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: Number(env.MAP_MAX_ZOOM) || 19,
+      // Vector style for players, shown without place names. "off" uses the raster tiles above.
+      playerStyleUrl: env.MAP_PLAYER_STYLE_URL === 'off' ? '' : env.MAP_PLAYER_STYLE_URL || 'https://tiles.openfreemap.org/styles/liberty',
       style: env.MAP_STYLE === 'plain' ? 'plain' : 'playful',
     },
   };

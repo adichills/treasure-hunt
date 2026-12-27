@@ -41,6 +41,7 @@ Copy `.env.example` to `.env` (git-ignored). All settings are optional.
 | `MAP_TILE_URL` | public OSM tiles | Any `{z}/{x}/{y}` raster tile URL |
 | `MAP_ATTRIBUTION` | OSM credit | Must match your provider's terms |
 | `MAP_MAX_ZOOM` | `19` | Provider's maximum zoom |
+| `MAP_PLAYER_STYLE_URL` | OpenFreeMap Liberty | Vector style for players, street names only. `off` uses the raster tiles |
 | `MAP_STYLE` | `playful` | `playful` (colour tint) or `plain` |
 | `ALLOW_SIMULATED_LOCATION` | off | Shows the developer arrival button |
 
@@ -67,6 +68,7 @@ A tile key in `MAP_TILE_URL` stays out of source control but **is visible to eve
 ## How the game works
 
 1. Optional starting clues and puzzle reveal the first stop.
+2. **Puzzle (optional):** if a stop has a location puzzle, the player sees only the travel clue and the puzzle. Solving it puts the stop on the map.
 2. **Travel:** the player sees the current stop's location, headline and travel clue.
 3. **Check location:** an accepted fix unlocks the on-site clues and questions. It stays unlocked if GPS drifts afterwards.
 4. Correct answers reveal the next stop. After the last one, a completion screen appears.
@@ -75,7 +77,13 @@ The server owns these rules. Accepted answers, and later stops' names, clues and
 
 **Location rule** (`GPS_POLICY` in `public/shared/geo.js`): reject fixes older than 60 s or vaguer than ±100 m; otherwise accept within `radius + min(accuracy, 30 m)`. The browser watches for up to 12 s and keeps the most accurate reading.
 
-**Arrival codes** are the fallback when location is blocked or broken. A stop with a code shows the player a code box, which opens after a failed location check. Codes ignore case, spaces and punctuation, and need at least 4 letters or numbers. Guesses are limited to 5 a minute per session and 30 a minute per address. A code unlocks the stop from anywhere, so it is only as private as the people it is given to.
+**Arrival codes** are the fallback when location is blocked or broken. A stop with a code shows the player a code box, which opens after a failed location check. Codes ignore case, spaces and punctuation, and need at least 4 letters or numbers. Guesses are limited to 5 a minute per session, 30 a minute per address and 60 a minute per stop. A code unlocks the stop from anywhere, so it is only as private as the people it is given to.
+
+**Hints** are optional per question and are sent only after two wrong answers to that question.
+
+**Rehearsal:** "Save and rehearse" in the organizer plays the saved hunt, draft or published, with a "pretend I'm there" button. It needs a hunt that is complete enough to publish. Saving a published hunt changes it for current players.
+
+**Player map:** players get a vector map with street names only, so place labels do not give answers away. It comes from [OpenFreeMap](https://openfreemap.org) (no key, no uptime guarantee; check its terms). If it cannot load, the labelled raster map is shown instead. The organizer map keeps all labels.
 
 **Answers** ignore case, accents, punctuation and a leading "the/a/an". There is no typo tolerance, so list the variants you accept.
 
@@ -84,6 +92,7 @@ The server owns these rules. Accepted answers, and later stops' names, clues and
 - Add stops by clicking the map, dragging markers, or pasting/uploading `lat,lng,name` lines or GeoJSON points.
 - Optionally set an arrival code per stop under "If GPS fails" (or press Generate code). The sample hunt ships without codes, since anything in this repository is public to whoever can read it.
 - Reorder with Up/Down. Apply a template, then replace every `[CAPITALS]` placeholder.
+- A location puzzle is optional per stop. The travel clue is shown with it, so neither should name the place.
 - Drafts may be incomplete. Publishing requires a name, travel clue and answered question for every stop.
 - Unpublishing pauses players and keeps their progress. Deleting removes it.
 
@@ -109,11 +118,11 @@ The build writes `deploy/docklets/out/`:
 - `hunt/`: static screens, published to the `hunt` docklet.
 - `hunt-api/`: a worker sharing the Node server's routes and rules, published to the `hunt-api` docklet. It needs the account's worker lane.
 
-Publishing is done through the Docklets connector. Differences from running locally: data lives in the worker's SQLite database (20 MB), player sessions expire after 60 idle days and are capped at 3000, simulation is off, Leaflet loads from unpkg with an integrity check, and map tiles are the public OpenStreetMap ones, which suit light use only. Rebuilding with a new `data/admin-key-live` and republishing `worker.js` rotates the organizer key.
+Publishing is done through the Docklets connector. Differences from running locally: data lives in the worker's SQLite database (20 MB), player sessions expire after 60 idle days and are capped at 3000 (when full, the oldest sessions that never progressed are dropped), one address can join 300 times a day, simulation is off, Leaflet loads from unpkg with an integrity check, and map tiles are the public OpenStreetMap ones, which suit light use only. Rebuilding with a new `data/admin-key-live` and republishing `worker.js` rotates the organizer key.
 
 ## Why this stack
 
-The project folder held only the requirements, so there was nothing to fit into. Node's built-in HTTP server, SQLite and test runner, plus plain ES modules, mean one dependency (Leaflet) and no build step. Shared modules in `public/shared/` run in the browser, server and tests, so location and coordinate rules exist once. A larger product would likely want a web framework, TypeScript and a hosted database.
+The project folder held only the requirements, so there was nothing to fit into. Node's built-in HTTP server, SQLite and test runner, plus plain ES modules, mean few dependencies (Leaflet, plus MapLibre for the player map) and no build step. Shared modules in `public/shared/` run in the browser, server and tests, so location and coordinate rules exist once. A larger product would likely want a web framework, TypeScript and a hosted database.
 
 ```
 src/     server, rules (progression.js), validation, storage, sample hunt

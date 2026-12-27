@@ -73,7 +73,7 @@ async function showList() {
 }
 
 const blankCheckpoint = (lat, lng, name = '') => ({
-  id: crypto.randomUUID().slice(0, 8), name, teaser: '', travelClue: '', lat, lng, radius: 50, clues: [], arrivalCode: '',
+  id: crypto.randomUUID().slice(0, 8), name, teaser: '', travelClue: '', lat, lng, radius: 50, clues: [], arrivalCode: '', puzzle: null,
   questions: [{ id: crypto.randomUUID().slice(0, 8), prompt: '', answers: [] }],
 });
 const newHunt = () => ({ title: '', description: '', finishMessage: 'You found them all!', start: { clues: [], questions: [] }, checkpoints: [] });
@@ -104,6 +104,7 @@ function questionsEditor(owner, redraw) {
       el('legend', {}, `Question ${i + 1}`),
       field('Prompt', q, 'prompt'),
       field('Accepted answers (one per line)', q, 'answers', { list: true }),
+      field('Hint after two wrong answers (optional)', q, 'hint', { maxlength: '300' }),
       el('button', { type: 'button', class: 'link', onclick: () => { owner.questions.splice(i, 1); markDirty(); redraw(); } }, 'Remove question'))),
     el('button', { type: 'button', class: 'secondary', onclick: () => {
       owner.questions.push({ id: crypto.randomUUID().slice(0, 8), prompt: '', answers: [] });
@@ -132,6 +133,16 @@ function templatePicker(checkpoint) {
       ? confirmButton('Apply template', 'Tap again to replace this stop’s clues', apply, { class: 'secondary' })
       : el('button', { type: 'button', class: 'secondary', onclick: apply }, 'Apply template'),
     el('p', { class: 'muted' }, 'Replace the [CAPITALS] placeholders before publishing.'));
+}
+
+function puzzleEditor(checkpoint) {
+  // An untouched puzzle is saved as none.
+  checkpoint.puzzle ??= { prompt: '', answers: [], hint: '' };
+  return el('fieldset', {}, el('legend', {}, 'Location puzzle (optional)'),
+    el('p', { class: 'muted' }, 'Players solve this, with the travel clue, before the stop appears on their map. Leave it empty to show the stop straight away.'),
+    field('Puzzle question', checkpoint.puzzle, 'prompt'),
+    field('Accepted answers (one per line)', checkpoint.puzzle, 'answers', { list: true }),
+    field('Hint after two wrong answers (optional)', checkpoint.puzzle, 'hint', { maxlength: '300' }));
 }
 
 function codeEditor(checkpoint) {
@@ -166,6 +177,7 @@ function renderStops() {
       templatePicker(c),
       field('Teaser headline (shown when revealed)', c, 'teaser'),
       field('Travel clue', c, 'travelClue', { area: true }),
+      puzzleEditor(c),
       el('div', { class: 'row' },
         field('Latitude', c, 'lat', { type: 'number', step: 'any', onchange: renderMarkers }),
         field('Longitude', c, 'lng', { type: 'number', step: 'any', onchange: renderMarkers })),
@@ -272,7 +284,13 @@ function renderActions() {
       editor.status = record.status;
       renderActions();
       toast(published ? 'Unpublished. Players are paused.' : 'Published. Players can start.');
-    }) }, published ? 'Unpublish' : 'Publish'));
+    }) }, published ? 'Unpublish' : 'Publish'),
+    el('button', { type: 'button', class: 'secondary', onclick: () => runAction(async () => {
+      await save();
+      const { token } = await call(`hunts/${editor.id}/rehearse`, { method: 'POST' });
+      localStorage.setItem(`trailspark:rehearse:${editor.id}`, token);
+      location.assign(`./#rehearse=${editor.id}`);
+    }) }, 'Save and rehearse'));
 }
 
 function renderDetails() {

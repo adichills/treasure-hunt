@@ -1,16 +1,37 @@
 // Map library (Leaflet) and tile provider/style (server config) are kept apart from our UI.
 /* global L */
 import { el } from './ui.js';
+import { withoutPlaceLabels } from './shared/mapstyle.js';
 
-export function createMap(container, config, { center = [37.3337, -121.8895], zoom = 16, onTileError } = {}) {
+export function createMap(container, config, { center = [37.3337, -121.8895], zoom = 16, onTileError, hidePlaceLabels = false } = {}) {
   const map = L.map(container, { zoomControl: false }).setView(center, zoom);
   L.control.zoom({ position: 'topright' }).addTo(map);
   const tiles = L.tileLayer(config.tileUrl, { attribution: config.attribution, maxZoom: config.maxZoom });
   if (onTileError) tiles.once('tileerror', onTileError);
-  tiles.addTo(map);
+  if (hidePlaceLabels && config.playerStyleUrl) addUnlabelledMap(map, config.playerStyleUrl, tiles, onTileError);
+  else tiles.addTo(map);
   if (config.style === 'playful') container.classList.add('map-playful');
   new ResizeObserver(() => map.invalidateSize()).observe(container);
   return map;
+}
+
+// Raster tiles have their labels drawn in, so players get a vector map we can filter.
+// If it cannot load (no WebGL, provider down), the raster map is better than none.
+async function addUnlabelledMap(map, styleUrl, fallback, onError) {
+  let removed = false;
+  map.on('unload', () => { removed = true; });
+  try {
+    const response = await fetch(styleUrl);
+    if (!response.ok) throw new Error(`Map style: ${response.status}`);
+    const style = withoutPlaceLabels(await response.json());
+    if (removed) return;
+    L.maplibreGL({ style }).addTo(map);
+  } catch (error) {
+    console.warn(error);
+    if (removed) return;
+    fallback.addTo(map);
+    onError?.();
+  }
 }
 
 export function pin(latlng, kind, text, label, options = {}) {

@@ -4,15 +4,17 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createWorker } from '../../src/worker-handler.js';
 
+export const fakeEnv = (db) => ({ DB: {
+  query: async (sql, params = []) => db.prepare(sql).all(...params),
+  exec: async (sql, params = []) => {
+    const r = db.prepare(sql).run(...params);
+    return { changes: r.changes, lastId: r.lastInsertRowid };
+  },
+} });
+
 export async function workerServer(path, adminKey, { seed = false } = {}) {
   const db = new DatabaseSync(path);
-  const env = { DB: {
-    query: async (sql, params = []) => db.prepare(sql).all(...params),
-    exec: async (sql, params = []) => {
-      const r = db.prepare(sql).run(...params);
-      return { changes: r.changes, lastId: r.lastInsertRowid };
-    },
-  } };
+  const env = fakeEnv(db);
   const worker = createWorker({ adminKeyHash: createHash('sha256').update(adminKey).digest('hex'), seed });
   const server = createServer(async (req, res) => {
     const chunks = [];

@@ -15,11 +15,16 @@ function makeId(candidate, used) {
   return id;
 }
 
-const cleanQuestions = (value, used) => list(value).slice(0, LIMITS.questions).map((q) => ({
+const cleanQuestion = (used) => (q) => ({
   id: makeId(q?.id, used),
   prompt: text(q?.prompt),
   answers: list(q?.answers).map((a) => text(a, 200)).filter(normalizeAnswer).slice(0, LIMITS.answers),
-}));
+  hint: text(q?.hint, 300),
+});
+const cleanQuestions = (value, used) => list(value).slice(0, LIMITS.questions).map(cleanQuestion(used));
+// The puzzle is optional: a stop without one shows its location straight away.
+const cleanPuzzle = (value, used) =>
+  (text(value?.prompt) || list(value?.answers).some((a) => text(a)) || text(value?.hint) ? cleanQuestion(used)(value) : null);
 
 /** Copies only known fields. Errors block saving; see publishProblems for what blocks play. */
 export function cleanHunt(input) {
@@ -42,6 +47,7 @@ export function cleanHunt(input) {
       radius: Math.min(LIMITS.maxRadius, Math.max(LIMITS.minRadius, Math.round(radius))),
       clues: lines(c?.clues),
       arrivalCode: text(c?.arrivalCode, 20),
+      puzzle: cleanPuzzle(c?.puzzle, used),
       questions: cleanQuestions(c?.questions, used),
     };
   });
@@ -69,6 +75,7 @@ export function publishProblems(hunt) {
     if (c.arrivalCode && normalizeCode(c.arrivalCode).length < MIN_CODE_LENGTH) {
       problems.push(`${label}: the arrival code needs at least ${MIN_CODE_LENGTH} letters or numbers.`);
     }
+    if (c.puzzle && questionProblem(c.puzzle)) problems.push(`${label}: the location puzzle needs a prompt and an accepted answer.`);
     if (!c.questions.length) problems.push(`${label}: add at least one on-site question.`);
     else if (c.questions.some(questionProblem)) problems.push(`${label}: every question needs a prompt and an accepted answer.`);
   });

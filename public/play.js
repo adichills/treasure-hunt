@@ -7,6 +7,7 @@ import { evaluateFix } from './shared/geo.js';
 const app = document.getElementById('app');
 const toastBox = document.getElementById('toast');
 const tokenKey = (id) => `trailspark:${id}`;
+const rehearsalKey = (id) => `trailspark:rehearse:${id}`;
 
 let config;
 let game = null; // { huntId, token, view, map, layer, dot, trail, sheet }
@@ -43,6 +44,7 @@ function leaveGame() {
 
 async function showHome() {
   leaveGame();
+  if (location.hash) history.replaceState(null, '', location.pathname);
   app.replaceChildren(el('p', { class: 'loading' }, 'Finding hunts…'));
   let hunts;
   try {
@@ -88,6 +90,18 @@ async function openHunt(huntId) {
   }
 }
 
+// The organizer screen starts the session and leaves its token here.
+async function openRehearsal(huntId) {
+  try {
+    const token = localStorage.getItem(rehearsalKey(huntId));
+    if (!token) throw new Error('Start the rehearsal from the organizer screen.');
+    const { view } = await api('play', { token });
+    buildGame(huntId, token, view);
+  } catch (error) {
+    showError(error.message, () => openRehearsal(huntId));
+  }
+}
+
 function buildGame(huntId, token, view) {
   leaveGame();
   const mapBox = el('div', { class: 'map', role: 'region', 'aria-label': 'Hunt map' });
@@ -98,7 +112,7 @@ function buildGame(huntId, token, view) {
       el('button', { class: 'round', 'aria-label': 'Back to all hunts', onclick: showHome }, '←'),
       el('div', {}, el('h1', {}, view.title), trail)),
     mapBox, sheet));
-  const map = createMap(mapBox, config.map, { onTileError: () => toast('Map tiles aren’t loading. The clues still work.') });
+  const map = createMap(mapBox, config.map, { hidePlaceLabels: true, onTileError: () => toast('Map tiles aren’t loading. The clues still work.') });
   game = { huntId, token, view, map, layer: L.layerGroup().addTo(map), dot: null, trail, sheet };
   render();
 }
@@ -122,7 +136,8 @@ function renderMarkers() {
     pin([stop.lat, stop.lng], 'done', '✓', `Completed: ${stop.name}`).addTo(layer);
     points.push([stop.lat, stop.lng]);
   }
-  if (view.current) {
+  // While the stop's puzzle is unsolved the server sends no location, so there is no pin.
+  if (view.current?.lat !== undefined) {
     const at = [view.current.lat, view.current.lng];
     pin(at, 'current', String(view.current.number), `Current stop ${view.current.number}`, { zIndexOffset: 500 }).addTo(layer);
     L.circle(at, { radius: view.current.radius, className: 'zone', interactive: false }).addTo(layer);
@@ -140,8 +155,15 @@ function questionForm(questions, submitLabel, onSubmit) {
   const status = el('p', { class: 'status', role: 'status' });
   const button = el('button', { class: 'primary', type: 'submit' }, submitLabel);
   const inputs = questions.map((q) => el('input', { name: q.id, required: true, autocomplete: 'off', maxlength: '200' }));
+  const hints = questions.map(() => el('p', { class: 'hint', role: 'status' }));
+  const showHints = (latest = []) => latest.forEach((q) => {
+    const i = questions.findIndex((asked) => asked.id === q.id);
+    const message = q.hint ? `Hint: ${q.hint}` : '';
+    if (i >= 0 && hints[i].textContent !== message) hints[i].textContent = message;
+  });
+  showHints(questions);
   const form = el('form', {},
-    questions.map((q, i) => el('label', {}, el('span', {}, q.prompt), inputs[i])),
+    questions.map((q, i) => el('div', {}, el('label', {}, el('span', {}, q.prompt), inputs[i]), hints[i])),
     button, status);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -153,6 +175,8 @@ function questionForm(questions, submitLabel, onSubmit) {
         for (const input of inputs) input.setAttribute('aria-invalid', String(result.wrong.includes(input.name)));
         status.textContent = 'Not quite. Check the highlighted answer and try again.';
         inputs.find((i) => result.wrong.includes(i.name))?.focus();
+        const { start, current } = result.view;
+        showHints(current?.puzzle ? [current.puzzle] : current?.onsite?.questions ?? start?.questions);
       }
     } catch (error) {
       status.textContent = error.message;
@@ -170,7 +194,7 @@ async function act(action, body) {
   try {
     result = await api(`play/${action}`, { method: 'POST', token: current.token, body });
   } catch (error) {
-    if (error.status === 401 || error.status === 409) showError(error.message, () => openHunt(current.huntId));
+    if (error.status === 401 || error.status === 409) showError(error.message, () => (current.view.rehearsal ? openRehearsal : openHunt)(current.huntId));
     throw error;
   }
   if (game !== current) return result;
@@ -257,7 +281,11 @@ function locationPanel() {
 
   check.addEventListener('click', () => run(() => getBestFix()));
   const fallback = view.current.hasCode ? codeFallback() : null;
-  return el('div', {}, check, status, fallback,
+  const pretend = view.rehearsal && el('button', { class: 'secondary', type: 'button', onclick: () =>
+    act('arrive', { checkpointId: view.current.id, pretend: true })
+      .then(() => toast('Pretend arrival. On-site clues unlocked.'))
+      .catch((e) => toast(e.message)) }, 'Rehearsal: pretend I’m there');
+  return el('div', {}, check, status, fallback, pretend,
     config.allowSimulated && el('button', { class: 'link', type: 'button',
       onclick: () => run(async () => ({ ok: true, fix: { lat: view.current.lat, lng: view.current.lng, accuracy: 5, ageMs: 0 } })) },
     'Developer mode: simulate arrival'),
@@ -278,6 +306,17 @@ function render() {
       questionForm(view.start.questions, 'Reveal my first stop', async (answers) => {
         const result = await act('start', { answers });
         if (result.ok) toast('Solved! Your first stop is on the map.');
+        return result;
+      })];
+  } else if (view.stage === 'clue') {
+    const { current } = view;
+    content = [el('p', { class: 'eyebrow' }, `Stop ${current.number} of ${view.total}`),
+      el('h2', {}, 'Work out where to go'),
+      el('p', { class: 'clue' }, current.travelClue),
+      el('p', { class: 'muted' }, 'A right answer puts the stop on your map.'),
+      questionForm([current.puzzle], 'Reveal the location', async (answers) => {
+        const result = await act('riddle', { checkpointId: current.id, answers });
+        if (result.ok) toast('Solved! The stop is on your map.');
         return result;
       })];
   } else if (view.stage === 'travel') {
@@ -305,13 +344,18 @@ function render() {
       el('ol', {}, view.completed.map((c) => el('li', {}, c.name))),
       confirmButton('Play again', 'Tap again to erase progress', () => act('reset').catch((e) => toast(e.message)), { class: 'secondary' })];
   }
+  if (view.rehearsal) {
+    content.unshift(el('p', { class: 'muted' }, 'Rehearsal: this is your saved hunt, and players don’t see this game. ',
+      el('a', { href: '/admin' }, 'Back to organizer')));
+  }
   sheet.replaceChildren(...content.flat().filter(Boolean));
 }
 
 async function boot() {
   try {
     config = await api('config');
-    await showHome();
+    const rehearsal = location.hash.match(/^#rehearse=([\w-]+)$/)?.[1];
+    await (rehearsal ? openRehearsal(rehearsal) : showHome());
   } catch (error) {
     showError(error.message, boot);
   }

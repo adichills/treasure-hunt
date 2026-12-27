@@ -1,6 +1,6 @@
 // The API, independent of the host. app.js (Node) and worker-handler.js (Docklets) wrap it.
 import { cleanHunt, publishProblems } from './huntSchema.js';
-import { arrive, arriveWithCode, initialState, playerView, submitCheckpoint, submitStart } from './progression.js';
+import { arrive, arriveWithCode, initialState, playerView, submitCheckpoint, submitRiddle, submitStart } from './progression.js';
 
 export const MAX_BODY = 256 * 1024;
 
@@ -36,9 +36,9 @@ function assertPlayable(hunt) {
 
 /**
  * store: hunt and player persistence (sync or async).
- * limit(bucket, key, max): throws once a key passes max requests in a minute.
+ * limit(bucket, key, max, windowMs = a minute): throws once a key passes max requests in the window.
  */
-export function createRoutes({ store, limit, adminKeyHash, map, allowSimulated }) {
+export function createRoutes({ store, limit, adminKeyHash, map, allowSimulated, joinsPerDay = 300 }) {
   const ok = (body, status = 200) => ({ status, body });
 
   async function requireAdmin({ token, ip }) {
@@ -78,6 +78,12 @@ export function createRoutes({ store, limit, adminKeyHash, map, allowSimulated }
       await store.deleteHunt(id);
       return ok({ ok: true });
     }
+    if (id && method === 'POST' && action === 'rehearse') {
+      const { hunt } = await findHunt(id);
+      assertPlayable(hunt);
+      const state = { ...initialState(), rehearsal: true };
+      return ok({ token: await store.createPlayer(id, state), view: playerView(hunt, state) }, 201);
+    }
     if (method === 'POST' && (action === 'publish' || action === 'unpublish')) {
       const { hunt } = await findHunt(id);
       if (action === 'publish') assertPlayable(hunt);
@@ -91,27 +97,38 @@ export function createRoutes({ store, limit, adminKeyHash, map, allowSimulated }
     const player = token && (await store.getPlayer(token));
     if (!player) throw new HttpError(401, 'This game session no longer exists. Start the hunt again.');
     const { hunt, status } = await findHunt(player.huntId);
-    if (status !== 'published') throw new HttpError(409, 'The organizer has paused this hunt. Your progress is saved.');
+    // Rehearsal is set only by the organizer route above, never from a player's request.
+    const { rehearsal } = player.state;
+    if (status !== 'published' && !rehearsal) throw new HttpError(409, 'The organizer has paused this hunt. Your progress is saved.');
 
     if (method === 'GET' && !action) return ok({ view: playerView(hunt, player.state) });
     if (method !== 'POST') throw new HttpError(404, 'Not found.');
-    const body = await readBody();
-    if (action === 'start' || action === 'answer') await limit('guess', token, 10);
+    // Limits come before the body is read, so a refused client cannot make us buffer uploads.
+    if (action === 'start' || action === 'riddle' || action === 'answer') await limit('guess', token, 10);
     else if (action === 'arrive') await limit('arrive', token, 30);
     else if (action === 'code') {
       // Codes are short, so limit by session and also by address (new sessions are cheap).
       await limit('code', token, 5);
       await limit('code-address', ip, 30);
     } else if (action !== 'reset') throw new HttpError(404, 'Not found.');
+    const body = await readBody();
+    // A cap per stop holds even against many sessions and addresses.
+    if (action === 'code' && body.checkpointId === playerView(hunt, player.state).current?.id) {
+      await limit('code-stop', `${player.huntId}:${body.checkpointId}`, 60);
+    }
 
     // Re-read after the awaits so two quick requests are unlikely to overwrite each other.
     const { state } = await store.getPlayer(token);
     const actions = {
       start: () => submitStart(hunt, state, body.answers),
-      arrive: () => arrive(hunt, state, body.checkpointId, body.fix),
+      riddle: () => submitRiddle(hunt, state, body.checkpointId, body.answers),
+      arrive: () => {
+        const stop = rehearsal && body.pretend === true && hunt.checkpoints.find((c) => c.id === body.checkpointId);
+        return arrive(hunt, state, body.checkpointId, stop ? { lat: stop.lat, lng: stop.lng, accuracy: 0 } : body.fix);
+      },
       code: () => arriveWithCode(hunt, state, body.checkpointId, body.code),
       answer: () => submitCheckpoint(hunt, state, body.checkpointId, body.answers),
-      reset: () => ({ ok: true, state: initialState() }),
+      reset: () => ({ ok: true, state: { ...initialState(), ...(rehearsal && { rehearsal }) } }),
     };
     const result = actions[action]();
     await store.savePlayer(token, result.state);
@@ -133,6 +150,7 @@ export function createRoutes({ store, limit, adminKeyHash, map, allowSimulated }
     }
     if (area === 'hunts' && rest[1] === 'join' && request.method === 'POST') {
       await limit('join', request.ip, 60);
+      await limit('join-day', request.ip, joinsPerDay, 86_400_000);
       const record = await store.getHunt(rest[0]);
       if (record?.status !== 'published') throw new HttpError(404, 'That hunt is not available.');
       const state = initialState();
