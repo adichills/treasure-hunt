@@ -96,6 +96,21 @@ Plaza de César Chávez → Circle of Palms → San José Museum of Art.
 - Stops 2 and 3 are about 40 m apart, so GPS cannot reliably tell them apart. The questions carry that step.
 - Signs, the state seal, access, opening hours and safe crossings across Market Street are all unverified.
 
+## Hosted on Docklets
+
+Live at https://adi-chills.docklets.dev/hunt/ (public). The organizer screen is at `/hunt/admin.html`; its key is in `data/admin-key-live` on the machine that built it. Keep a copy, since only its hash is uploaded.
+
+```bash
+node deploy/docklets/build.mjs
+```
+
+The build writes `deploy/docklets/out/`:
+
+- `hunt/`: static screens, published to the `hunt` docklet.
+- `hunt-api/`: a worker sharing the Node server's routes and rules, published to the `hunt-api` docklet. It needs the account's worker lane.
+
+Publishing is done through the Docklets connector. Differences from running locally: data lives in the worker's SQLite database (20 MB), player sessions expire after 60 idle days and are capped at 3000, simulation is off, Leaflet loads from unpkg with an integrity check, and map tiles are the public OpenStreetMap ones, which suit light use only. Rebuilding with a new `data/admin-key-live` and republishing `worker.js` rotates the organizer key.
+
 ## Why this stack
 
 The project folder held only the requirements, so there was nothing to fit into. Node's built-in HTTP server, SQLite and test runner, plus plain ES modules, mean one dependency (Leaflet) and no build step. Shared modules in `public/shared/` run in the browser, server and tests, so location and coordinate rules exist once. A larger product would likely want a web framework, TypeScript and a hosted database.

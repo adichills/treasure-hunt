@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { validCoord } from '../public/shared/geo.js';
 import { normalizeAnswer } from '../public/shared/answers.js';
 import { MIN_CODE_LENGTH, normalizeCode } from '../public/shared/codes.js';
@@ -11,7 +10,7 @@ const lines = (value) => list(value).map((v) => text(v, 1000)).filter(Boolean).s
 
 function makeId(candidate, used) {
   let id = /^[\w-]{1,40}$/.test(candidate ?? '') ? candidate : '';
-  while (!id || used.has(id)) id = randomUUID().slice(0, 8);
+  while (!id || used.has(id)) id = crypto.randomUUID().slice(0, 8);
   used.add(id);
   return id;
 }

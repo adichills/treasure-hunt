@@ -6,13 +6,20 @@ import { join } from 'node:path';
 import { openStore } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { sampleHunt } from '../src/sample.js';
+import { workerServer } from './helpers/worker-server.js';
 
 const KEY = 'test-organizer-key';
+// worker.test.js runs this same suite against the hosted (Docklets) entry point.
+const WORKER = process.env.BACKEND === 'worker';
 let dir, store, server, base;
 
 async function boot() {
-  store = openStore(join(dir, 'test.db'));
-  server = createApp({ store, config: { adminKey: KEY, map: {}, allowSimulated: false } });
+  if (WORKER) {
+    ({ server, store } = await workerServer(join(dir, 'test.db'), KEY));
+  } else {
+    store = openStore(join(dir, 'test.db'));
+    server = createApp({ store, config: { adminKey: KEY, map: {}, allowSimulated: false } });
+  }
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 }
@@ -24,7 +31,7 @@ beforeEach(async () => { dir = mkdtempSync(join(tmpdir(), 'hunt-')); await boot(
 afterEach(async () => { await shutdown(); rmSync(dir, { recursive: true, force: true }); });
 
 async function call(method, path, { token, body, raw } = {}) {
-  const res = await fetch(base + path, {
+  const res = await fetch(base + (WORKER ? path.replace(/^\/api/, '') : path), {
     method,
     headers: {
       ...(token && { authorization: `Bearer ${token}` }),
@@ -111,11 +118,11 @@ test('repeated guessing is rate limited', async () => {
 test('bad bodies are rejected without crashing', async () => {
   assert.equal((await call('POST', '/api/admin/hunts', { token: KEY, raw: '{nope' })).status, 400);
   assert.equal((await call('POST', '/api/admin/hunts', { token: KEY, raw: `"${'x'.repeat(300_000)}"` })).status, 413);
-  const form = await fetch(`${base}/api/admin/hunts`, { method: 'POST',
+  const form = await fetch(`${base}${WORKER ? '' : '/api'}/admin/hunts`, { method: 'POST',
     headers: { authorization: `Bearer ${KEY}`, 'content-type': 'text/plain' }, body: '{}' });
   assert.equal(form.status, 415);
 });
-test('static files are served and cannot escape the public folder', async () => {
+test('static files are served and cannot escape the public folder', { skip: WORKER }, async () => {
   assert.equal((await call('GET', '/')).status, 200);
   assert.equal((await call('GET', '/shared/geo.js')).status, 200);
   assert.equal((await call('GET', '/vendor/leaflet/leaflet.js')).status, 200);
